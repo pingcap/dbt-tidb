@@ -53,7 +53,7 @@ class TestSnapshotSafety:
                           pre_hook='set autocommit = 1', target_database=database, target_schema=schema) }}
                 select 1 as id, {{ var('value', 1) }} as payload
                 {% endsnapshot %}
-            """
+            """,
         }
 
     def test_failed_insert_rolls_back_update(self, project, monkeypatch):
