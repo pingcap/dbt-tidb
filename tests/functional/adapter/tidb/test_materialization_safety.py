@@ -21,6 +21,10 @@ class TestIncrementalSafety:
                           ]) }}
                 select 1 as id
             """,
+            "shadowed.sql": """
+                {{ config(materialized='incremental', unique_key='id') }}
+                select 1 as id
+            """,
         }
 
     def test_existing_target_on_cache_miss(self, project, monkeypatch):
@@ -40,6 +44,17 @@ class TestIncrementalSafety:
             run_dbt(["run", "-s", "fresh"])
         assert project.run_sql(
             f"select id from {project.test_schema}.fresh", fetch="all"
+        ) == [(1,)]
+
+    def test_persistent_table_with_temporary_name_survives(self, project):
+        user_table = f"{project.test_schema}.shadowed__dbt_tmp"
+        project.run_sql(f"create table {user_table} (id int)")
+        project.run_sql(f"insert into {user_table} values (7)")
+        for _ in range(3):
+            run_dbt(["run", "-s", "shadowed"])
+        assert project.run_sql(f"select id from {user_table}", fetch="all") == [(7,)]
+        assert project.run_sql(
+            f"select id from {project.test_schema}.shadowed", fetch="all"
         ) == [(1,)]
 
 

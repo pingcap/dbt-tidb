@@ -26,6 +26,14 @@
     {%- endcall %}
 {% endmacro %}
 
+{#- Drops a relation that tidb__create_table_as(True, ...) created in this run.
+    Before TiDB v5.3.0 that relation is an ordinary table. -#}
+{% macro tidb__drop_temporary_relation(relation) -%}
+    {% call statement('drop_temporary_relation', auto_begin=False) -%}
+        drop {% if adapter.supports_local_temporary_tables() %}temporary {% endif %}table if exists {{ relation.include(database=False).quote(schema=True, identifier=True) }}
+    {%- endcall %}
+{% endmacro %}
+
 {% macro tidb__truncate_relation(relation) -%}
     {% call statement('truncate_relation') -%}
       truncate table {{ relation.quote(schema=True, identifier=True) }}
@@ -58,8 +66,10 @@
     {% endcall %}
 
     {% set target = relation.include(database=False).quote(schema=True, identifier=True) %}
-    {% if temporary %}
-        {# Never drop a persistent table with the same name. #}
+    {% if temporary and adapter.supports_local_temporary_tables() %}
+        {#- DROP TEMPORARY drops only a session temporary table here, never a
+            persistent table with the same name. Before TiDB v5.3.0 it is a plain
+            DROP TABLE, so it is skipped and CREATE fails if the name exists. -#}
         {% call statement('drop_temp_table') %}
             drop temporary table if exists {{ target }}
         {% endcall %}

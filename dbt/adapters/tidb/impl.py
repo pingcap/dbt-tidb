@@ -26,6 +26,23 @@ logger = AdapterLogger("tidb")
 LIST_SCHEMAS_MACRO_NAME = "list_schemas"
 LIST_RELATIONS_MACRO_NAME = "list_relations_without_caching"
 
+# TiDB reports VERSION() as "<MySQL version>-TiDB-v<TiDB version>",
+# for example "5.7.25-TiDB-v5.1.4" or "8.0.11-TiDB-v7.5.0".
+TIDB_VERSION_PATTERN = re.compile(r"-TiDB-v(\d+)\.(\d+)")
+# First release with session-scoped (local) temporary tables. Earlier releases
+# parse CREATE TEMPORARY TABLE but create an ordinary table, and execute
+# DROP TEMPORARY TABLE as DROP TABLE.
+LOCAL_TEMPORARY_TABLES_SINCE = (5, 3)
+
+
+def local_temporary_tables_supported(version: str) -> bool:
+    match = TIDB_VERSION_PATTERN.search(version or "")
+    if match is None:
+        raise dbt.exceptions.DbtRuntimeError(
+            "Cannot determine the TiDB version from VERSION() = {!r}".format(version)
+        )
+    return (int(match.group(1)), int(match.group(2))) >= LOCAL_TEMPORARY_TABLES_SINCE
+
 
 class TiDBAdapter(SQLAdapter):
     Relation = TiDBRelation
@@ -51,6 +68,15 @@ class TiDBAdapter(SQLAdapter):
     @available
     def staging_view_name(self):
         return "__dbt_stage_" + uuid4().hex
+
+    @available
+    def supports_local_temporary_tables(self) -> bool:
+        cached = getattr(self, "_local_temporary_tables", None)
+        if cached is None:
+            _, table = self.execute("select version()", fetch=True)
+            cached = local_temporary_tables_supported(table[0][0])
+            self._local_temporary_tables = cached
+        return cached
 
     @available
     def sql_string_literal(self, value):

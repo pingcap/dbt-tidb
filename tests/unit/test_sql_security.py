@@ -8,7 +8,7 @@ from mysql.connector import DatabaseError
 from jinja2 import Environment
 
 from dbt.adapters.tidb.column import TiDBColumn
-from dbt.adapters.tidb.impl import TiDBAdapter
+from dbt.adapters.tidb.impl import TiDBAdapter, local_temporary_tables_supported
 from dbt.adapters.tidb.relation import TiDBRelation
 from dbt.exceptions import DbtRuntimeError
 
@@ -329,3 +329,57 @@ def test_relation_discovery_only_ignores_unknown_database(monkeypatch, errno):
     else:
         with pytest.raises(DbtRuntimeError, match="not found"):
             adapter.list_relations_without_caching(relation)
+
+
+@pytest.mark.parametrize(
+    "version, supported",
+    [
+        ("5.7.25-TiDB-v4.0.16", False),
+        ("5.7.25-TiDB-v5.1.4", False),
+        ("5.7.25-TiDB-v5.2.4", False),
+        ("5.7.25-TiDB-v5.3.0", True),
+        ("5.7.25-TiDB-v6.1.2", True),
+        ("8.0.11-TiDB-v7.5.0", True),
+        ("8.0.11-TiDB-v9.0.0-beta.2-123-g0a1b2c3", True),
+        ("8.0.11-TiDB-v10.0.0", True),
+    ],
+)
+def test_local_temporary_table_support_by_version(version, supported):
+    assert local_temporary_tables_supported(version) is supported
+
+
+@pytest.mark.parametrize("version", ["8.0.11", "", None, "5.7.25-TiDB-vX"])
+def test_unknown_version_fails_closed(version):
+    with pytest.raises(DbtRuntimeError, match="Cannot determine the TiDB version"):
+        local_temporary_tables_supported(version)
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_temporary_table_statements_follow_server_support(monkeypatch, supported):
+    monkeypatch.setattr(adapter, "supports_local_temporary_tables", lambda: supported)
+    relation = TiDBRelation.create(schema="db", identifier="m__dbt_tmp", type="table")
+    _, statements = render_macro(
+        "adapters.sql",
+        "tidb__create_table_as",
+        True,
+        relation,
+        "select 1",
+        rows=[("id", "int", "YES")],
+    )
+    sql = dict(statements)
+    assert ("drop_temp_table" in sql) is supported
+    if supported:
+        assert (
+            "drop temporary table if exists `db`.`m__dbt_tmp`" in sql["drop_temp_table"]
+        )
+    assert "create temporary table `db`.`m__dbt_tmp`" in " ".join(
+        sql["create_table"].split()
+    )
+
+    _, statements = render_macro(
+        "adapters.sql", "tidb__drop_temporary_relation", relation
+    )
+    expected = "temporary table" if supported else "table"
+    assert " ".join(statements[0][1].split()) == (
+        f"drop {expected} if exists `db`.`m__dbt_tmp`"
+    )
