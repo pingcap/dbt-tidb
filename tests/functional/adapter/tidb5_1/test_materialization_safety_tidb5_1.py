@@ -1,9 +1,10 @@
 """Incremental safety on TiDB versions before v5.3.0.
 
-These versions create `CREATE TEMPORARY TABLE` as an ordinary table and run
-`DROP TEMPORARY TABLE` as `DROP TABLE`. The adapter therefore never drops an
-existing `<model>__dbt_tmp` table there, and drops the one it created at the
-end of each run.
+These versions have no session temporary tables: `CREATE TEMPORARY TABLE`
+creates an ordinary table (v4.0) or fails with error 1235 (v5.0 to v5.2), and
+`DROP TEMPORARY TABLE` runs as `DROP TABLE`. The adapter therefore creates
+`<model>__dbt_tmp` as an ordinary table, never drops an existing one, and drops
+the one it created at the end of each run.
 """
 
 import pytest

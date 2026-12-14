@@ -372,9 +372,8 @@ def test_temporary_table_statements_follow_server_support(monkeypatch, supported
         assert (
             "drop temporary table if exists `db`.`m__dbt_tmp`" in sql["drop_temp_table"]
         )
-    assert "create temporary table `db`.`m__dbt_tmp`" in " ".join(
-        sql["create_table"].split()
-    )
+    create = "create temporary table" if supported else "create table"
+    assert f"{create} `db`.`m__dbt_tmp`" in " ".join(sql["create_table"].split())
 
     _, statements = render_macro(
         "adapters.sql", "tidb__drop_temporary_relation", relation

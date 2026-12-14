@@ -66,17 +66,21 @@
     {% endcall %}
 
     {% set target = relation.include(database=False).quote(schema=True, identifier=True) %}
-    {% if temporary and adapter.supports_local_temporary_tables() %}
-        {#- DROP TEMPORARY drops only a session temporary table here, never a
-            persistent table with the same name. Before TiDB v5.3.0 it is a plain
-            DROP TABLE, so it is skipped and CREATE fails if the name exists. -#}
+    {#- Before TiDB v5.3.0, CREATE TEMPORARY TABLE creates an ordinary table
+        (v4.0) or fails with error 1235 unless tidb_enable_noop_functions is on
+        (v5.0 to v5.2), and DROP TEMPORARY TABLE is a plain DROP TABLE. Those
+        versions get an ordinary table, and CREATE fails if the name exists. -#}
+    {% set session_temporary = temporary and adapter.supports_local_temporary_tables() %}
+    {% if session_temporary %}
+        {#- Drops only a session temporary table, never a persistent table
+            with the same name. -#}
         {% call statement('drop_temp_table') %}
             drop temporary table if exists {{ target }}
         {% endcall %}
     {% endif %}
 
     {% call statement('create_table') %}
-        create {% if temporary %}temporary {% endif %}table {{ target }}
+        create {% if session_temporary %}temporary {% endif %}table {{ target }}
         (
             {% for row in table %}
                 {{ adapter.quote(row[0]) }}
