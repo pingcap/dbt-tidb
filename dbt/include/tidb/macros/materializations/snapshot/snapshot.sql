@@ -85,16 +85,22 @@
          )
       %}
 
-      {% call statement('main') %}
+      {# Staging DDL can implicitly commit while dbt still tracks an open transaction.
+         Reset dbt's state so it issues BEGIN and rolls back both writes on error. #}
+      {% do adapter.commit() %}
+      {% call statement('snapshot_update', auto_begin=True) %}
           {{ final_sql_update }}
       {% endcall %}
 
-      {% call statement('main') %}
+      {% call statement('main', auto_begin=False) %}
           {{ final_sql_insert }}
       {% endcall %}
 
   {% endif %}
 
+  {% if not target_relation_exists %}
+      {% do log("Confirmed new target by exclusive table creation: " ~ target_relation) %}
+  {% endif %}
   {% set should_revoke = should_revoke(target_relation_exists, full_refresh_mode=False) %}
   {% do apply_grants(target_relation, grant_config, should_revoke=should_revoke) %}
 

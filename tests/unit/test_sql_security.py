@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import agate
 import pytest
+from mysql.connector import DatabaseError
 from jinja2 import Environment
 
 from dbt.adapters.tidb.column import TiDBColumn
@@ -77,7 +78,10 @@ def test_create_table_validates_type_and_quotes_column():
         "select 1",
         rows=[("a`b", "varchar(20)", "YES")],
     )
-    assert "`a``b`" in dict(statements)["xxx"]
+    sql = dict(statements)
+    assert "`a``b`" in sql["create_table"]
+    assert "if not exists" not in sql["create_table"].lower()
+    assert "(`a``b`)" in re.sub(r"\s+", "", sql["copy_data_from_view_to_table"])
     assert "`db``x`.`__dbt_stage_" in dict(statements)["get_columns_in_relation"]
     with pytest.raises(DbtRuntimeError):
         render_macro(
@@ -307,3 +311,21 @@ def test_grant_discovery_rejects_host_scoped_accounts(host):
 def test_grant_discovery_rejects_anonymous_accounts(grantee):
     with pytest.raises(DbtRuntimeError, match="Invalid grant grantee"):
         adapter.standardize_grants_dict(grants_table([("select", grantee, "%")]))
+
+
+@pytest.mark.parametrize("errno", [1049, 1044, 1142, 2013, None])
+def test_relation_discovery_only_ignores_unknown_database(monkeypatch, errno):
+    relation = TiDBRelation.create(schema="missing")
+
+    def fail(*args, **kwargs):
+        error = DbtRuntimeError("TiDB database 'missing' not found")
+        if errno is None:
+            raise error
+        raise error from DatabaseError(errno=errno, msg="metadata query failed")
+
+    monkeypatch.setattr(adapter, "execute_macro", fail)
+    if errno == 1049:
+        assert adapter.list_relations_without_caching(relation) == []
+    else:
+        with pytest.raises(DbtRuntimeError, match="not found"):
+            adapter.list_relations_without_caching(relation)

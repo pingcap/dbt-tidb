@@ -4,7 +4,6 @@
 
   {% set target_relation = this.incorporate(type='table') %}
   {% set existing_relation = load_relation(this) %}
-  {% set tmp_relation = make_temp_relation(this) %}
 
    -- grab current tables grants config for comparision later on
   {% set grant_config = config.get('grants') %}
@@ -45,7 +44,10 @@
       {{ build_sql }}
   {% endcall %}
 
-  {% set should_revoke = should_revoke(existing_relation, full_refresh_mode) %}
+  {% if existing_relation is none %}
+      {% do log("Confirmed new target by exclusive table creation: " ~ target_relation) %}
+  {% endif %}
+  {% set should_revoke = should_revoke(existing_relation, should_full_refresh()) %}
   {% do apply_grants(target_relation, grant_config, should_revoke=should_revoke) %}
   {% do persist_docs(target_relation, model) %}
 

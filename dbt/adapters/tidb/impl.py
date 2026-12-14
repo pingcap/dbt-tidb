@@ -4,6 +4,8 @@ import re
 from uuid import uuid4
 from typing import Optional, List, Dict, Any, Iterable
 import agate
+import mysql.connector
+from mysql.connector.errorcode import ER_BAD_DB_ERROR
 
 import dbt
 import dbt.exceptions
@@ -137,13 +139,16 @@ class TiDBAdapter(SQLAdapter):
         try:
             results = self.execute_macro(LIST_RELATIONS_MACRO_NAME, kwargs=kwargs)
         except dbt.exceptions.DbtRuntimeError as e:
-            errmsg = getattr(e, "msg", "")
-            if f"TiDB database '{schema_relation}' not found" in errmsg:
+            cause = e.__cause__
+            if (
+                isinstance(cause, mysql.connector.Error)
+                and cause.errno == ER_BAD_DB_ERROR
+            ):
+                logger.warning(
+                    f"Unknown database during relation discovery: {schema_relation}"
+                )
                 return []
-            else:
-                description = "Error while retrieving information about"
-                logger.debug(f"{description} {schema_relation}: {e.msg}")
-                return []
+            raise
 
         relations = []
         for row in results:

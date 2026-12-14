@@ -53,9 +53,20 @@
 
     {% set table = load_result('get_columns_in_relation').table %}
 
-    {% call statement ('xxx') %}
-        create  {% if temporary: -%}temporary{%- endif %} table if not exists
-        {{ relation.include(database=False).quote(schema=True, identifier=True) }}
+    {% call statement('drop_view') %}
+        drop view if exists {{ adapter.quote(relation.schema) }}.{{ adapter.quote(temp_view) }}
+    {% endcall %}
+
+    {% set target = relation.include(database=False).quote(schema=True, identifier=True) %}
+    {% if temporary %}
+        {# Never drop a persistent table with the same name. #}
+        {% call statement('drop_temp_table') %}
+            drop temporary table if exists {{ target }}
+        {% endcall %}
+    {% endif %}
+
+    {% call statement('create_table') %}
+        create {% if temporary %}temporary {% endif %}table {{ target }}
         (
             {% for row in table %}
                 {{ adapter.quote(row[0]) }}
@@ -66,14 +77,14 @@
         )
     {% endcall %}
 
-    {# 3. copy data from view to table #}
+    {# 3. populate only the table created above #}
     {% call statement ('copy_data_from_view_to_table') %}
-        insert into {{ relation.include(database=False).quote(schema=True, identifier=True) }} {{ sql }}
-    {% endcall %}
-
-    {# 4. drop view #}
-    {% call statement('drop_view') %}
-        drop view if exists {{ adapter.quote(relation.schema) }}.{{ adapter.quote(temp_view) }}
+        insert into {{ target }} (
+            {% for row in table %}
+                {{ adapter.quote(row[0]) }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+        )
+        {{ sql }}
     {% endcall %}
 
 {% endmacro %}
