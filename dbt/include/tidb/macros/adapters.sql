@@ -26,6 +26,14 @@
     {%- endcall %}
 {% endmacro %}
 
+{#- Drops a relation that tidb__create_table_as(True, ...) created in this run.
+    Before TiDB v5.3.0 that relation is an ordinary table. -#}
+{% macro tidb__drop_temporary_relation(relation) -%}
+    {% call statement('drop_temporary_relation', auto_begin=False) -%}
+        drop {% if adapter.supports_local_temporary_tables() %}temporary {% endif %}table if exists {{ relation.include(database=False).quote(schema=True, identifier=True) }}
+    {%- endcall %}
+{% endmacro %}
+
 {% macro tidb__truncate_relation(relation) -%}
     {% call statement('truncate_relation') -%}
       truncate table {{ relation.quote(schema=True, identifier=True) }}
@@ -53,9 +61,26 @@
 
     {% set table = load_result('get_columns_in_relation').table %}
 
-    {% call statement ('xxx') %}
-        create  {% if temporary: -%}temporary{%- endif %} table if not exists
-        {{ relation.include(database=False).quote(schema=True, identifier=True) }}
+    {% call statement('drop_view') %}
+        drop view if exists {{ adapter.quote(relation.schema) }}.{{ adapter.quote(temp_view) }}
+    {% endcall %}
+
+    {% set target = relation.include(database=False).quote(schema=True, identifier=True) %}
+    {#- Before TiDB v5.3.0, CREATE TEMPORARY TABLE creates an ordinary table
+        (v4.0) or fails with error 1235 unless tidb_enable_noop_functions is on
+        (v5.0 to v5.2), and DROP TEMPORARY TABLE is a plain DROP TABLE. Those
+        versions get an ordinary table, and CREATE fails if the name exists. -#}
+    {% set session_temporary = temporary and adapter.supports_local_temporary_tables() %}
+    {% if session_temporary %}
+        {#- Drops only a session temporary table, never a persistent table
+            with the same name. -#}
+        {% call statement('drop_temp_table') %}
+            drop temporary table if exists {{ target }}
+        {% endcall %}
+    {% endif %}
+
+    {% call statement('create_table') %}
+        create {% if session_temporary %}temporary {% endif %}table {{ target }}
         (
             {% for row in table %}
                 {{ adapter.quote(row[0]) }}
@@ -66,14 +91,14 @@
         )
     {% endcall %}
 
-    {# 3. copy data from view to table #}
+    {# 3. populate only the table created above #}
     {% call statement ('copy_data_from_view_to_table') %}
-        insert into {{ relation.include(database=False).quote(schema=True, identifier=True) }} {{ sql }}
-    {% endcall %}
-
-    {# 4. drop view #}
-    {% call statement('drop_view') %}
-        drop view if exists {{ adapter.quote(relation.schema) }}.{{ adapter.quote(temp_view) }}
+        insert into {{ target }} (
+            {% for row in table %}
+                {{ adapter.quote(row[0]) }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+        )
+        {{ sql }}
     {% endcall %}
 
 {% endmacro %}

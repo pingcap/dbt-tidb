@@ -4,6 +4,8 @@ import re
 from uuid import uuid4
 from typing import Optional, List, Dict, Any, Iterable
 import agate
+import mysql.connector
+from mysql.connector.errorcode import ER_BAD_DB_ERROR
 
 import dbt
 import dbt.exceptions
@@ -23,6 +25,23 @@ logger = AdapterLogger("tidb")
 
 LIST_SCHEMAS_MACRO_NAME = "list_schemas"
 LIST_RELATIONS_MACRO_NAME = "list_relations_without_caching"
+
+# TiDB reports VERSION() as "<MySQL version>-TiDB-v<TiDB version>",
+# for example "5.7.25-TiDB-v5.1.4" or "8.0.11-TiDB-v7.5.0".
+TIDB_VERSION_PATTERN = re.compile(r"-TiDB-v(\d+)\.(\d+)")
+# First release with session-scoped (local) temporary tables. Earlier releases
+# parse CREATE TEMPORARY TABLE but create an ordinary table, and execute
+# DROP TEMPORARY TABLE as DROP TABLE.
+LOCAL_TEMPORARY_TABLES_SINCE = (5, 3)
+
+
+def local_temporary_tables_supported(version: str) -> bool:
+    match = TIDB_VERSION_PATTERN.search(version or "")
+    if match is None:
+        raise dbt.exceptions.DbtRuntimeError(
+            "Cannot determine the TiDB version from VERSION() = {!r}".format(version)
+        )
+    return (int(match.group(1)), int(match.group(2))) >= LOCAL_TEMPORARY_TABLES_SINCE
 
 
 class TiDBAdapter(SQLAdapter):
@@ -49,6 +68,15 @@ class TiDBAdapter(SQLAdapter):
     @available
     def staging_view_name(self):
         return "__dbt_stage_" + uuid4().hex
+
+    @available
+    def supports_local_temporary_tables(self) -> bool:
+        cached = getattr(self, "_local_temporary_tables", None)
+        if cached is None:
+            _, table = self.execute("select version()", fetch=True)
+            cached = local_temporary_tables_supported(table[0][0])
+            self._local_temporary_tables = cached
+        return cached
 
     @available
     def sql_string_literal(self, value):
@@ -137,13 +165,16 @@ class TiDBAdapter(SQLAdapter):
         try:
             results = self.execute_macro(LIST_RELATIONS_MACRO_NAME, kwargs=kwargs)
         except dbt.exceptions.DbtRuntimeError as e:
-            errmsg = getattr(e, "msg", "")
-            if f"TiDB database '{schema_relation}' not found" in errmsg:
+            cause = e.__cause__
+            if (
+                isinstance(cause, mysql.connector.Error)
+                and cause.errno == ER_BAD_DB_ERROR
+            ):
+                logger.warning(
+                    f"Unknown database during relation discovery: {schema_relation}"
+                )
                 return []
-            else:
-                description = "Error while retrieving information about"
-                logger.debug(f"{description} {schema_relation}: {e.msg}")
-                return []
+            raise
 
         relations = []
         for row in results:
