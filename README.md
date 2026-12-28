@@ -119,6 +119,10 @@ uses `DBT_ENV_SECRET_TIDB_PASSWORD` for development and
 your target, then run `dbt debug --target dev` or `dbt debug --target prod`
 to check the connection.
 
+Use a TiDB account that requires a password. If the selected variable is
+unset, dbt Core 1.6 can try to connect without a password. Check that the
+variable is set if TiDB reports an authentication error.
+
 | Option           | Description                                           | Required? | Example                        |
 |------------------|-------------------------------------------------------|-----------|--------------------------------|
 | type             | The specific adapter to use                           | Required  | `tidb`                         |
