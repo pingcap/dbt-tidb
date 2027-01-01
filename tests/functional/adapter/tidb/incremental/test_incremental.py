@@ -46,3 +46,72 @@ class TestCompositeIncrementalKeyTiDB:
                 fetch="all",
             )
             assert [tuple(row) for row in rows] == expected
+
+
+class TestIncrementalPredicatesTiDB:
+    @pytest.fixture(
+        scope="class",
+        params=[
+            {
+                "+incremental_strategy": "delete+insert",
+                "+unique_key": "id",
+                "+incremental_predicates": ["yr >= 2025"],
+            },
+            {"+unique_key": ["id", "tenant_id"], "+predicates": ["yr >= 2025"]},
+            {
+                "+incremental_strategy": "custom",
+                "+unique_key": "id",
+                # dbt Core 1.6 gives predicates precedence when both are set.
+                "+predicates": ["yr >= 2025"],
+                "+incremental_predicates": ["yr >= 2026"],
+            },
+        ],
+        ids=["delete_insert", "default", "custom"],
+    )
+    def project_config_update(self, request):
+        return {"models": request.param}
+
+    @pytest.fixture(scope="class")
+    def macros(self):
+        return {
+            "custom.sql": """
+                {% macro get_incremental_custom_sql(arg_dict) %}
+                    {% for key in ['incremental_predicates', 'predicates'] %}
+                        {% if arg_dict.get(key) != ['yr >= 2025'] %}
+                            {{ exceptions.raise_compiler_error("Unexpected value for " ~ key) }}
+                        {% endif %}
+                    {% endfor %}
+                    {{ return(get_incremental_delete_insert_sql(arg_dict)) }}
+                {% endmacro %}
+            """,
+        }
+
+    @pytest.fixture(scope="class")
+    def models(self):
+        return {
+            "filtered.sql": """
+                {{ config(materialized='incremental') }}
+                {% if is_incremental() %}
+                    select 1 as id, 10 as tenant_id, 2026 as yr
+                    union all select 2, 10, 2026
+                    union all select 3, 10, 2024
+                {% else %}
+                    select 1 as id, 10 as tenant_id, 2024 as yr
+                    union all select 2, 10, 2025
+                {% endif %}
+            """,
+        }
+
+    def test_predicates_only_filter_target_deletes(self, project):
+        for _ in range(2):
+            assert len(run_dbt(["run"])) == 1
+        rows = project.run_sql(
+            f"select id, yr from {project.test_schema}.filtered order by id, yr",
+            fetch="all",
+        )
+        assert rows == [
+            (1, 2024),  # A matching key outside the target window survives.
+            (1, 2026),
+            (2, 2026),  # The matching row inside the window was replaced.
+            (3, 2024),  # Inserts still include the entire batch.
+        ]
