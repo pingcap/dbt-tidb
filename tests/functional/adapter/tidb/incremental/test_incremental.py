@@ -58,11 +58,33 @@ class TestIncrementalPredicatesTiDB:
                 "+incremental_predicates": ["yr >= 2025"],
             },
             {"+unique_key": ["id", "tenant_id"], "+predicates": ["yr >= 2025"]},
+            {
+                "+incremental_strategy": "custom",
+                "+unique_key": "id",
+                # dbt Core 1.6 gives predicates precedence when both are set.
+                "+predicates": ["yr >= 2025"],
+                "+incremental_predicates": ["yr >= 2026"],
+            },
         ],
-        ids=["delete_insert", "default"],
+        ids=["delete_insert", "default", "custom"],
     )
     def project_config_update(self, request):
         return {"models": request.param}
+
+    @pytest.fixture(scope="class")
+    def macros(self):
+        return {
+            "custom.sql": """
+                {% macro get_incremental_custom_sql(arg_dict) %}
+                    {% for key in ['incremental_predicates', 'predicates'] %}
+                        {% if arg_dict.get(key) != ['yr >= 2025'] %}
+                            {{ exceptions.raise_compiler_error("Unexpected value for " ~ key) }}
+                        {% endif %}
+                    {% endfor %}
+                    {{ return(get_incremental_delete_insert_sql(arg_dict)) }}
+                {% endmacro %}
+            """,
+        }
 
     @pytest.fixture(scope="class")
     def models(self):

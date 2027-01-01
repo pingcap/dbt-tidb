@@ -70,6 +70,12 @@ def test_delete_matches_complete_keys(macro, unique_key, target, source, survivo
         assert db.execute("select * from target").fetchall() == survivors + source
 
 
+@pytest.mark.parametrize("predicates", [None, [], ""])
+def test_empty_predicates_keep_key_only_delete(predicates):
+    sql = render_delete("incremental_delete", "k1", incremental_predicates=predicates)
+    assert sql == render_delete("incremental_delete", "k1")
+
+
 @pytest.mark.parametrize(
     "macro", ["incremental_delete", "tidb__get_delete_insert_merge_sql"]
 )

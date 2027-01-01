@@ -34,7 +34,7 @@
         {% else %}
             {% set key_columns = unique_key %}
         {% endif %}
-        {% if incremental_predicates is string %}
+        {% if incremental_predicates and incremental_predicates is string %}
             {% set incremental_predicates = [incremental_predicates] %}
         {% endif %}
         delete from {{ target }}
