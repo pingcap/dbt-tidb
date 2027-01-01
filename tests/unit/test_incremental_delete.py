@@ -84,8 +84,7 @@ def test_delete_matches_complete_keys(macro, unique_key, target, source, survivo
 def test_delete_requires_key_and_all_predicates(macro, unique_key, predicates):
     sql = render_delete(macro, unique_key, incremental_predicates=predicates)
     with sqlite3.connect(":memory:") as db:
-        db.executescript(
-            """
+        db.executescript("""
             create table target (k1 text, k2 integer, yr integer, state text);
             insert into target values
                 ('a', 1, 2024, 'ready'),
@@ -94,8 +93,7 @@ def test_delete_requires_key_and_all_predicates(macro, unique_key, predicates):
                 ('d', 4, 2025, 'ready'),
                 ('e', 5, 2025, 'ready');
             create table source as select k1, k2 from target where k1 != 'e';
-            """
-        )
+            """)
         db.execute(sql)
         # The OR must not bypass either the year filter (a) or key match (e).
         assert db.execute("select k1 from target order by k1").fetchall() == [
