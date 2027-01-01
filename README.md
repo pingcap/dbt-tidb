@@ -90,11 +90,15 @@ cross-db macros are moved from dbt-utils into dbt-core, so you can use the follo
 
 ## Profile Configuration
 
-TiDB targets should be set up using the following configuration in your `profiles.yml` file.
+Configure your TiDB target in `profiles.yml`. Keep passwords out of this file
+and out of version control. Use a secret manager or your CI system's secret
+store to set `DBT_ENV_SECRET_TIDB_PASSWORD` in the environment where dbt runs.
 
-**Example entry for profiles.yml:**
+dbt reads the password through [`env_var()`](https://docs.getdbt.com/reference/dbt-jinja-functions/env_var)
+when it loads the profile. The `DBT_ENV_SECRET_` prefix tells dbt to mask the
+value in its logs.
 
-```
+```yaml
 your_profile_name:
   target: dev
   outputs:
@@ -104,10 +108,20 @@ your_profile_name:
       port: 4000
       schema: database_name
       username: tidb_username
-      password: tidb_password
+      password: "{{ env_var('DBT_ENV_SECRET_TIDB_PASSWORD') }}"
       retries: 2
       # ssl_ca: /path/to/ca.pem  # if a custom CA is needed
 ```
+
+The [sample profile](https://github.com/pingcap/dbt-tidb/blob/main/dbt/include/tidb/sample_profiles.yml)
+uses `DBT_ENV_SECRET_TIDB_PASSWORD` for development and
+`DBT_ENV_SECRET_TIDB_PROD_PASSWORD` for production. Set only the variable for
+your target, then run `dbt debug --target dev` or `dbt debug --target prod`
+to check the connection.
+
+Use a TiDB account that requires a password. If the selected variable is
+unset, dbt Core 1.6 can try to connect without a password. Check that the
+variable is set if TiDB reports an authentication error.
 
 | Option           | Description                                           | Required? | Example                        |
 |------------------|-------------------------------------------------------|-----------|--------------------------------|
@@ -116,7 +130,7 @@ your_profile_name:
 | port             | The port to use                                       | Required  | `4000`                         |
 | schema           | Specify the schema (database) to build models into    | Required  | `analytics`                    |
 | username         | The username to use to connect to the server          | Required  | `dbt_admin`                    |
-| password         | The password to use for authenticating to the server  | Required  | `correct-horse-battery-staple` |
+| password         | The password to use for authenticating to the server  | Required  | `"{{ env_var('DBT_ENV_SECRET_TIDB_PASSWORD') }}"` |
 | retries          | The retry times for connection to TiDB (1 in default) | Optional  | `2`                            |
 | ssl_ca | Path to the trusted CA certificate in PEM format | Optional | `/path/to/ca.pem` |
 | ssl_cert | Path to the client certificate in PEM format | Optional | `/path/to/client-cert.pem` |

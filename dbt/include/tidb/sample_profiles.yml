@@ -1,4 +1,6 @@
 default:
+  # Supply the selected target's password through a secret manager or CI secret.
+  # Keep passwords out of profiles.yml and version control.
   target: dev
   outputs:
     dev:
@@ -8,7 +10,7 @@ default:
       database: [schema] # optional, should be same as schema
       schema: [schema]
       username: [username]
-      password: [password]
+      password: "{{ env_var('DBT_ENV_SECRET_TIDB_PASSWORD') }}"
       # TLS and server certificate/hostname verification are enabled by default.
       # ssl_ca: /path/to/ca.pem
       # Only for a trusted local development server without TLS:
@@ -22,7 +24,7 @@ default:
       database: [schema] # optional, should be same as schema
       schema: [schema]
       username: [username]
-      password: [password]
+      password: "{{ env_var('DBT_ENV_SECRET_TIDB_PROD_PASSWORD') }}"
       # Use a CA file if the server certificate is not trusted by the system.
       # ssl_ca: /path/to/ca.pem
       driver: MySQL ODBC 8.0 ANSI Driver
